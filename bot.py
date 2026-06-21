@@ -19,18 +19,33 @@ def gen_markup(id):
     markup.add(InlineKeyboardButton("Получить!", callback_data=str(id)))
     return markup
 
+@bot.message_handler(commands=['rating'])
+def handle_rating(message):
+    # Получаем список кортежей рейтинга из базы данных
+    res = manager.get_rating() 
+    # Форматируем каждую строчку таблицы
+    res = [f'| @{x[0]:<11} | {x[1]:<11}|\n{"_"*26}' for x in res]
+    res = '\n'.join(res)
+    res = f'|USER_NAME    |COUNT_PRIZE|\n{"_"*26}\n' + res
+    bot.send_message(message.chat.id, res)
+
 @bot.callback_query_handler(func=lambda call: True)
 def callback_query(call):
     prize_id = call.data
     user_id = call.message.chat.id
 
-    # Пытаемся добавить победителя. Метод add_winner возвращает 1, если пользователь первый
-    if manager.add_winner(user_id, prize_id):
-        img = manager.get_prize_img(prize_id)
-        with open(f'img/{img}', 'rb') as photo:
-            bot.send_photo(user_id, photo, caption="Поздравляем! Вы успели забрать этот приз!")
+    # Проверяем, сколько пользователей уже получили этот приз
+    if manager.get_winners_count(prize_id) < 3:
+        # Пытаемся добавить победителя. Метод возвращает 1, если пользователя еще нет в победителях данного приза
+        res = manager.add_winner(user_id, prize_id)
+        if res:
+            img = manager.get_prize_img(prize_id)
+            with open(f'img/{img}', 'rb') as photo:
+                bot.send_photo(user_id, photo, caption="Поздравляем! Ты получил картинку!")
+        else:
+            bot.send_message(user_id, 'Ты уже получил картинку!')
     else:
-        bot.answer_callback_query(call.id, text="Этот приз уже кто-то забрал или вы его уже получали!", show_alert=True)
+        bot.send_message(user_id, "К сожалению, ты не успел получить картинку! Попробуй в следующий раз!)")
 
 
 def send_prize_distribution():
@@ -71,7 +86,9 @@ def handle_start(message):
     if user_id in manager.get_users():
         bot.reply_to(message, "Ты уже зарегистрирован!")
     else:
-        manager.add_user(user_id, message.from_user.username)
+        # Проверяем наличие username, если его нет — используем имя
+        username = message.from_user.username if message.from_user.username else message.from_user.first_name
+        manager.add_user(user_id, username)
         bot.reply_to(message, """Привет! Добро пожаловать! 
 Тебя успешно зарегистрировали!
 Каждый час тебе будут приходить новые картинки и у тебя будет шанс их получить!

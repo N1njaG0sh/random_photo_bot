@@ -91,6 +91,28 @@ class DatabaseManager:
             cur.execute("SELECT * FROM prizes WHERE used = 0 ORDER BY RANDOM() LIMIT 1")
             res = cur.fetchall()
             return res[0] if res else None
+        
+    def get_winners_count(self, prize_id):
+        conn = sqlite3.connect(self.database)
+        with conn:
+            cur = conn.cursor()
+            cur.execute('SELECT COUNT(*) FROM winners WHERE prize_id = ?', (prize_id, ))
+            return cur.fetchall()[0][0]
+   
+    def get_rating(self):
+        conn = sqlite3.connect(self.database)
+        with conn:
+            cur = conn.cursor()
+            # Объединяем таблицы по user_id, группируем по имени, сортируем по убыванию и берем ТОП-10
+            cur.execute('''
+                SELECT users.user_name, COUNT(winners.prize_id) AS total_prizes 
+                FROM winners 
+                INNER JOIN users ON users.user_id = winners.user_id 
+                GROUP BY users.user_id 
+                ORDER BY total_prizes DESC 
+                LIMIT 10
+            ''')
+            return cur.fetchall()
     
   
 def hide_img(img_name):
@@ -101,8 +123,19 @@ def hide_img(img_name):
     cv2.imwrite(f'hidden_img/{img_name}', pixelated_image)
 
 if __name__ == '__main__':
+
     manager = DatabaseManager(DATABASE)
+
+    manager.get_winners_count(prize_id=5)
+
     manager.create_tables()
+
     prizes_img = os.listdir('img')
+
     data = [(x,) for x in prizes_img]
+
     manager.add_prize(data)
+
+    manager.get_rating() 
+    
+
