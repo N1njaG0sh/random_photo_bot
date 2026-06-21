@@ -1,9 +1,10 @@
 import sqlite3
 from datetime import datetime
-from config import DATABASE 
 import os
 import cv2
-
+import numpy as np
+from math import sqrt, ceil, floor
+from config import DATABASE
 
 class DatabaseManager:
     def __init__(self, database):
@@ -17,7 +18,7 @@ class DatabaseManager:
                 user_id INTEGER PRIMARY KEY,
                 user_name TEXT
             )
-        ''')
+            ''')
 
             conn.execute('''
             CREATE TABLE IF NOT EXISTS prizes (
@@ -25,7 +26,7 @@ class DatabaseManager:
                 image TEXT,
                 used INTEGER DEFAULT 0
             )
-        ''')
+            ''')
 
             conn.execute('''
             CREATE TABLE IF NOT EXISTS winners (
@@ -35,8 +36,7 @@ class DatabaseManager:
                 FOREIGN KEY(user_id) REFERENCES users(user_id),
                 FOREIGN KEY(prize_id) REFERENCES prizes(prize_id)
             )
-        ''')
-
+            ''')
             conn.commit()
 
     def add_user(self, user_id, user_name):
@@ -103,7 +103,6 @@ class DatabaseManager:
         conn = sqlite3.connect(self.database)
         with conn:
             cur = conn.cursor()
-            # Объединяем таблицы по user_id, группируем по имени, сортируем по убыванию и берем ТОП-10
             cur.execute('''
                 SELECT users.user_name, COUNT(winners.prize_id) AS total_prizes 
                 FROM winners 
@@ -113,14 +112,63 @@ class DatabaseManager:
                 LIMIT 10
             ''')
             return cur.fetchall()
-    
-  
+
+    def get_winners_img(self, user_id):
+        conn = sqlite3.connect(self.database)
+        with conn:
+            cur = conn.cursor()
+            cur.execute(''' 
+                SELECT prizes.image FROM winners 
+                INNER JOIN prizes ON winners.prize_id = prizes.prize_id
+                WHERE winners.user_id = ?
+            ''', (user_id, ))
+            return [x[0] for x in cur.fetchall()]
+
+
 def hide_img(img_name):
     image = cv2.imread(f'img/{img_name}')
+    if image is None:
+        return
     blurred_image = cv2.GaussianBlur(image, (15, 15), 0)
     pixelated_image = cv2.resize(blurred_image, (30, 30), interpolation=cv2.INTER_NEAREST)
     pixelated_image = cv2.resize(pixelated_image, (image.shape[1], image.shape[0]), interpolation=cv2.INTER_NEAREST)
+    if not os.path.exists('hidden_img'):
+        os.makedirs('hidden_img')
     cv2.imwrite(f'hidden_img/{img_name}', pixelated_image)
+
+
+def create_collage(image_paths):
+    images = []
+    # Задаем фиксированный размер для миниатюр внутри коллажа
+    TARGET_SIZE = 400 
+
+    for path in image_paths:
+        image = cv2.imread(path)
+        if image is not None:
+            # Сразу уменьшаем картинку, чтобы коллаж не превышал лимиты Telegram
+            image_resized = cv2.resize(image, (TARGET_SIZE, TARGET_SIZE))
+            images.append(image_resized)
+
+    num_images = len(images)
+    if num_images == 0:
+        return None
+
+    # Теперь все картинки гарантированно одинакового и небольшого размера
+    h, w, c = TARGET_SIZE, TARGET_SIZE, 3
+
+    num_cols = floor(sqrt(num_images)) if floor(sqrt(num_images)) > 0 else 1
+    num_rows = ceil(num_images / num_cols)
+    
+    # Создаем полотно
+    collage = np.zeros((num_rows * h, num_cols * w, 3), dtype=np.uint8)
+    
+    # Расставляем уменьшенные изображения
+    for i, image in enumerate(images):
+        row = i // num_cols
+        col = i % num_cols
+        collage[row * h:(row + 1) * h, col * w:(col + 1) * w, :] = image
+        
+    return collage
 
 if __name__ == '__main__':
 
